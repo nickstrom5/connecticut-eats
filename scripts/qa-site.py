@@ -87,6 +87,55 @@ PRIVATE_DIGESTS = {
     "31b7679e2f02e2b0561693acc0c78f067633b6713ac53fb5980dcb0f7c2ea237",
     "928009cbd52e0a32a3542c0f41efa0ac8feef2e05974b8126f26c7d4f9b593e3",
 }
+# Nick, 2026-11-14: one app, Eats Ranked, carries the state guides; no state has an app of its own. This site is the guide on the web
+# and points to the hub's app section. Three rules, all checked on every page:
+# - OLD_APP: what a page that still presents a Connecticut-only app carries, anywhere in its source (markup, meta, JSON-LD, scripts)
+# - the word "app" is read only in APP_OK's phrases, and "iPhone"/"iPad" only in a sentence that names Eats Ranked (visible text,
+#   meta and alt text, JSON-LD; the web app's own code comments aside)
+# - NOT_YET: until the app is on the App Store (the copy then says "free on the App Store"), no page says it can be had
+APP_URL = "https://eatsranked.com/#app"
+APP_PRIVACY_URL = "https://eatsranked.com/privacy.html"
+OLD_APP = re.compile(r"apple-itunes-app|MobileApplication|APP_STORE_URL|store-btn|store-note|apps\.apple\.com|/img/screen-|TestFlight"
+                     r"|early(?:%20|\s)+access|iPhone app|Connecticut Eats: Restaurants|restaurant apps state by state", re.I)
+APP_OK = re.compile(r"\bweb app\b|\bEats Ranked app\b|\bone free app\b|\bApp Store\b|\.app\b")   # ".app": a place's own web address
+APP_WORD = re.compile(r"\bapps?\b", re.I)
+DEVICE = re.compile(r"\biPhones?\b|\biPads?\b")
+NOT_YET = re.compile(r"\b(?:download|get|install)\b[^.!?]{0,40}\b(?:Eats Ranked|App Store)\b|\b(?:available|out now|live) (?:on|in) the App Store\b", re.I)
+
+
+def readable(text):
+    """What a reader, a search engine or a link preview takes from a page: its visible text, the text in content=, alt=, title= and
+    aria-label= attributes, and its JSON-LD. Executable scripts and styles are left out."""
+    lds = re.findall(r'<script type="application/ld\+json">(.*?)</script>', text, re.S)
+    body = re.sub(r"<script\b.*?</script>|<style\b.*?</style>", " ", text, flags=re.S)
+    attrs = re.findall(r'\s(?:content|alt|title|aria-label)="([^"]*)"', body)
+    plain = re.sub(r"<[^>]+>", " ", body)
+    out = "\n".join([plain] + attrs + [x.encode().decode("unicode_escape", "replace") if "\\u" in x else x for x in lds])
+    return re.sub(r"[ \t]+", " ", H.unescape(out).replace("\u2019", "'"))
+
+
+def one_app_problems(where, text):
+    """The one-app rule for a page (see OLD_APP above)."""
+    out = []
+    for m in OLD_APP.finditer(H.unescape(text)):
+        out.append(f"{where}: still presents a Connecticut-only app ({m.group(0)!r} in the page source)")
+    r = readable(text)
+    for m in APP_WORD.finditer(APP_OK.sub(lambda k: "#" * len(k.group(0)), r)):
+        out.append(f"{where}: says 'app' outside 'web app', 'Eats Ranked app', 'one free app' and 'App Store': …{r[max(0, m.start() - 50):m.end() + 30].strip()!r}…")
+    for sent in re.split(r"(?<=[.!?])\s+|\n", r):
+        if DEVICE.search(sent) and "Eats Ranked" not in sent:
+            out.append(f"{where}: names iPhone or iPad without naming Eats Ranked: {sent.strip()[:120]!r}")
+    if f'href="{APP_URL}"' not in text:
+        out.append(f"{where}: no link to the Eats Ranked app's section on the hub ({APP_URL})")
+    if "free on the App Store" not in r:
+        for m in NOT_YET.finditer(r):
+            out.append(f"{where}: says the app can be had before it is on the App Store: {m.group(0)!r}")
+    for sent in re.split(r"(?<=[.!?])\s+|\n", r):
+        if "App Store" in sent and not re.search(r"coming soon to the App Store|free on the App Store", sent):
+            out.append(f"{where}: names the App Store without 'coming soon to' (or, once live, 'free on'): {sent.strip()[:120]!r}")
+    return out
+
+
 OLD_EMAIL, CONTACT = "work-with-nick@gmail.com", "nick@eatsranked.com"
 # Nick, 2026-10-13: the tier label is "High-confidence listing" (the family's wording), never "Confirmed listing", and the web app's
 # filter is "High-confidence only", never "Confirmed only"; and since only his internal TestFlight group exists, no page promises an
@@ -257,7 +306,7 @@ def check_static_pages(problems):
             problems.append(f"{name}: contains a private email address or part of one")
         # the family link, visible in the footer and in the structured data, on every page (404 included)
         foot = doc[doc.rfind("<footer"):]
-        if '<p>© 2026 Connecticut Eats. Part of <a href="https://eatsranked.com/">Eats Ranked</a>, restaurant apps state by state.</p>' not in foot:
+        if '<p>© 2026 Connecticut Eats. Part of <a href="https://eatsranked.com/">Eats Ranked</a>, free restaurant guides state by state.</p>' not in foot:
             problems.append(f"{name}: the footer doesn't say 'Part of Eats Ranked' with a link to https://eatsranked.com/")
         orgs = []
         for raw in re.findall(r'<script type="application/ld\+json">(.*?)</script>', doc, re.S):
@@ -278,6 +327,12 @@ def check_static_pages(problems):
                 problems.append(f"{name}: the other-towns list links to the page itself")
         if "M16.4 12.6c0-2.5" in doc:
             problems.append(f"{name}: draws the Apple logo")
+        if "<!--" in doc:     # no comment at all: the Smart App Banner placeholder went with the Connecticut-only app (2026-11-19)
+            problems.append(f"{name}: HTML comment left in the output")
+        # one app, Eats Ranked: no page presents a Connecticut-only app, and every page points to the hub's app section
+        problems.extend(one_app_problems(name, doc))
+        if name == "privacy.html" and (f'href="{APP_PRIVACY_URL}"' not in doc or "this website doesn't track you" not in H.unescape(doc).replace("\u2019", "'")):
+            problems.append("privacy.html: doesn't link the Eats Ranked app's own privacy policy, or doesn't say this website doesn't track you")
         if re.search(r"<h1[^>]*>\s*<span class=\"kicker\"", doc):
             problems.append(f"{name}: the kicker is inside the <h1>")
         if 'name="twitter:image:alt"' not in doc:
@@ -472,7 +527,7 @@ def check_copy_claims(data, problems):
         for m in re.finditer(r"Search (.+?) in the app and ([\d,]+) places", text):
             if int(m.group(2).replace(",", "")) != search_n(m.group(1)):
                 problems.append(f"{name}: says a search for {m.group(1)} returns {m.group(2)} places; it returns {search_n(m.group(1)):,}")
-        for m in re.finditer(r"In the app's directory, (.+?) has ([\d,]+) places", text):
+        for m in re.finditer(r"In the directory, (.+?) has ([\d,]+) places", text):
             if int(m.group(2).replace(",", "")) != in_town[m.group(1)]:
                 problems.append(f"{name}: says {m.group(1)} has {m.group(2)} places; the data has {in_town[m.group(1)]:,}")
         for m in re.finditer(r"The closest are (\S+) to (\S+) miles", text):

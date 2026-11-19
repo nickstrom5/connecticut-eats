@@ -20,7 +20,6 @@ import math
 import os
 import re
 import shutil
-import struct
 import subprocess
 import urllib.parse
 from collections import Counter, defaultdict
@@ -42,16 +41,20 @@ EMAIL = "nick@eatsranked.com"
 # the Eats Ranked hub lists this site as a subOrganization; every page says so from this side too (footer + JSON-LD)
 HUB = "https://eatsranked.com/"
 PARENT_ORG = {"@type": "Organization", "@id": "https://eatsranked.com/#organization", "name": "Eats Ranked", "url": HUB}
-# Once the App Store listing exists, paste its URL here (looks like https://apps.apple.com/app/id123456789) and re-run: every
-# "Ask for early access" button becomes an App Store link (Apple's official badge if docs/img/app-store-badge.svg is there; get it
-# from Apple's marketing tools, never draw the Apple logo), the notes stop saying "coming", the privacy page says the label "is",
-# and the web app's place panel links the App Store (it reads window.APP_STORE_URL). Also fill in the apple-itunes-app meta tag
-# in page() below.
-APP_STORE_URL = ""
+# The app. This site is the Connecticut guide on the web. On iPhone and iPad the same guide is inside Eats Ranked, the one app that
+# carries the state guides; there is no Connecticut-only app. Pages link the hub's app section, which shows the App Store badge once
+# there is one, so nothing here links the App Store or needs Apple's artwork. Until Eats Ranked is approved the copy says
+# "coming soon"; on the day it is, set APP_LIVE = True and rebuild. Never "download" or "get" before then.
+APP_URL = "https://eatsranked.com/#app"
+APP_PRIVACY_URL = "https://eatsranked.com/privacy.html"
+APP_LIVE = False
+APP_WHEN = "free on the App Store" if APP_LIVE else "coming soon to the App Store"
+APP_LINK = f'<a href="{APP_URL}" rel="noopener">Eats Ranked for iPhone and iPad</a>'
+APP_NOTE = f"Free website. Also in {APP_LINK}, {APP_WHEN}."      # the line under a page's opening paragraph
 TODAY = datetime.date.today().isoformat()   # sitemap lastmod and dateModified; datePublished comes from FIRST_PUBLISHED
 CHECKED = "October 2026"
-TERMS_UPDATED = "2026-10-12"   # change these when the policy or terms text changes, not on every build (10-12: contact address; privacy also names the storage keys)
-PRIVACY_UPDATED = "2026-10-26"   # the app's data updates (OTA-DATA.md)
+TERMS_UPDATED = "2026-11-19"   # change these when the policy or terms text changes, not on every build (10-12: contact address; privacy also names the storage keys)
+PRIVACY_UPDATED = "2026-11-19"  # 11-19: the app is Eats Ranked, with its own policy on the hub
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
@@ -237,12 +240,6 @@ def slug(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower().replace("'", "")).strip("-")
 
 
-def png_size(path):
-    with open(path, "rb") as f:
-        head = f.read(24)
-    return struct.unpack(">II", head[16:24])
-
-
 def and_list(xs):
     xs = list(xs)
     return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + (", and " if len(xs) > 2 else " and ") + xs[-1]
@@ -378,10 +375,6 @@ CSS = """
   .step { display: flex; gap: 14px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); padding: 18px; }
   .step .n { flex: 0 0 32px; height: 32px; border-radius: 50%; background: var(--tomato); color: #fff; font-weight: 800; display: grid; place-items: center; }
   .step p { margin: 4px 0 0; color: var(--ink2); }
-  .shots { display: flex; gap: 14px; overflow-x: auto; margin: 0 -20px; padding: 4px 20px 14px; scroll-snap-type: x proximity; list-style: none; }
-  .shots li { flex: 0 0 auto; width: 210px; scroll-snap-align: start; }
-  .shots img { display: block; width: 210px; height: auto; border-radius: 24px; border: 1px solid var(--rule); background: var(--surface2); }
-  .shots p { font-size: 14px; color: var(--muted); margin: 8px 2px 0; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .card { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); padding: 18px; }
   .card p { margin: 6px 0 0; color: var(--ink2); }
@@ -488,23 +481,6 @@ def crumbs(trail):
     return f'<nav class="crumbs" aria-label="Breadcrumb"><ol>{items}</ol></nav>', ld
 
 
-def store_button(label="Ask for early access"):
-    if APP_STORE_URL:
-        # Apple's own badge artwork only (never a drawn Apple logo); plain text until the badge file is in docs/img
-        if os.path.exists(f"{DOCS}/img/app-store-badge.svg"):
-            return (f'<a class="store-badge" href="{e(APP_STORE_URL)}" rel="noopener"><img src="/img/app-store-badge.svg" '
-                    'alt="Download on the App Store" width="150" height="50"></a>')
-        return f'<a class="btn store-btn" href="{e(APP_STORE_URL)}" rel="noopener">Download on the App Store</a>'
-    # pre-launch: no App Store link exists yet, so the button asks for a TestFlight invite by email (Wisconsin's approach). Only
-    # Nick's internal TestFlight group exists (2026-10-13), so the page itself never promises an invite or a link: it asks.
-    return (f'<a class="btn store-btn" href="mailto:{EMAIL}?subject=Connecticut%20Eats%20early%20access&amp;body=Send%20me%20the%20TestFlight%20link.">'
-            f'{label}</a>')
-
-
-def store_note(text="Free for iPhone and iPad."):
-    return f'{text} Until the App Store release, ask for early access by email.' if not APP_STORE_URL else text
-
-
 GUIDE_PAGES = [("new-haven-apizza.html", "New Haven apizza"), ("connecticut-lobster-rolls.html", "Lobster rolls & clam shacks"),
                ("connecticut-hot-dogs-burgers.html", "Hot dog & burger icons"), ("connecticut-diners-dairy-bars.html", "Diners & dairy bars")]
 OLDEST_PAGE = ("connecticut-oldest-restaurants.html", "Oldest restaurants")
@@ -541,9 +517,6 @@ def page(path, title, desc, body, lds=(), robots="index,follow,max-image-preview
 {canonical}<meta name="robots" content="{robots}">
 <meta name="theme-color" content="#000E2F">
 <meta name="color-scheme" content="light">
-<!-- Smart App Banner: once the App Store Connect record exists, replace APP_ID with the numeric Apple ID and uncomment.
-<meta name="apple-itunes-app" content="app-id=APP_ID">
--->
 <meta property="og:title" content="{e(title)}">
 <meta property="og:description" content="{e(desc)}">
 {og_url}<meta property="og:type" content="{'website' if path == 'index.html' else 'article'}">
@@ -586,16 +559,17 @@ def page(path, title, desc, body, lds=(), robots="index,follow,max-image-preview
 {body}
   <footer>
     <nav aria-label="Footer">
-      <a href="/">{BRAND} app</a>
+      <a href="/">{BRAND} home</a>
       <a href="/explore/">Search Connecticut restaurants</a>
       {"".join(f'<a href="/{u}">{e(n)}</a>' for u, n in GUIDE_PAGES + [OLDEST_PAGE])}
+      <a href="{APP_URL}" rel="noopener">Eats Ranked app</a>
       <a href="/privacy.html">Privacy policy</a>
       <a href="/terms.html">Terms of use</a>
       <a href="mailto:{EMAIL}">Email us</a>
     </nav>
-    <p>Place data: hand-checked research by {BRAND} (checked {CHECKED}); Overture Maps Foundation places (CDLA Permissive 2.0, and Apache 2.0 for Foursquare data, with the <a href="/terms.html#sources">Foursquare NOTICE</a>); Connecticut Department of Consumer Protection licenses (data.ct.gov, public domain); City of Hartford open data; Farmington Valley Health District food service ratings; U.S. Census Bureau town outlines. In the app, maps and each place's live card come from Apple Maps. Data as of {nice_date(DATA_DATE)}.</p>
+    <p>Place data: hand-checked research by {BRAND} (checked {CHECKED}); Overture Maps Foundation places (CDLA Permissive 2.0, and Apache 2.0 for Foursquare data, with the <a href="/terms.html#sources">Foursquare NOTICE</a>); Connecticut Department of Consumer Protection licenses (data.ct.gov, public domain); City of Hartford open data; Farmington Valley Health District food service ratings; U.S. Census Bureau town outlines. In the Eats Ranked app, maps and each place's live card come from Apple Maps. Data as of {nice_date(DATA_DATE)}.</p>
     <p>{BRAND} is independent: not affiliated with or endorsed by the State of Connecticut, the City of Hartford, the Farmington Valley Health District, the Mashantucket Pequot or Mohegan tribes or their casinos, the University of Connecticut, the James Beard Foundation, Apple, or any restaurant or chain. James Beard Foundation and James Beard Award are trademarks of the James Beard Foundation. Places open and close, so check before you go.</p>
-    <p>© 2026 {BRAND}. Part of <a href="{HUB}">Eats Ranked</a>, restaurant apps state by state.</p>
+    <p>© 2026 {BRAND}. Part of <a href="{HUB}">Eats Ranked</a>, free restaurant guides state by state.</p>
     <p>Created by <a href="https://work-with-nick.com/" rel="author">Nick Soderstrom</a></p>
   </footer>
 </div>
@@ -806,16 +780,16 @@ body = f"""{nav}
     <p class="kicker">{BRAND} guide · checked {CHECKED}</p>
     <h1>{h1}</h1>
     <p class="lede">{n} pizzerias that bake New Haven-style apizza, from the Wooster Street originals to their branches around the state, each {checked_open(APIZZA)} on its own website, menu, or recent local news.</p>
-    <div class="cta-row">{store_button()}<a class="btn btn-ghost" href="/explore/#g=apizza&amp;view=map">See them on a map</a></div>
-    <p class="pill">{store_note()}</p>
+    <div class="cta-row"><a class="btn" href="/explore/#g=apizza&amp;view=map">See them on a map</a></div>
+    <p class="pill">{APP_NOTE}</p>
   </section>
   <section id="about-apizza">
     <h2>What makes it apizza</h2>
     <p>Apizza (say "ah-BEETS") is New Haven's pizza: thin, chewy, and charred at the edges, baked in a very hot brick oven and served on a sheet pan, often cut into uneven pieces. A plain tomato pie comes with grated cheese and no mozzarella unless you ask for it ("mootz"), and the white clam pie is the one people drive for.</p>
     <h2>The {n} on this list</h2>
-    <p>{in_nh} are in New Haven itself and {len(branches)} are branches of an older pizzeria, listed with the original they come from. The longest at the same address: {year_line(APIZZA, 4)}. {oldest_link()} {NAMED_APIZZA} more places put "apizza" in their name; you'll find them in the app's directory, not here, until they've been checked by hand.</p>
+    <p>{in_nh} are in New Haven itself and {len(branches)} are branches of an older pizzeria, listed with the original they come from. The longest at the same address: {year_line(APIZZA, 4)}. {oldest_link()} {NAMED_APIZZA} more places put "apizza" in their name; you'll find them in the web search, not here, until they've been checked by hand.</p>
     <p>How we checked: {HOW_CHECKED}</p>
-    <p>On a phone, the {BRAND} app puts the nearest of these pizzerias first and hands each one to Apple Maps for hours, photos, and directions. Headed for the shore after? See the <a href="/connecticut-lobster-rolls.html">lobster roll and clam shack guide</a>.</p>
+    <p>In the <a href="/explore/">web search</a>, Near me puts the nearest of these pizzerias first, and each one links to Apple Maps for hours, photos, and directions. Headed for the shore after? See the <a href="/connecticut-lobster-rolls.html">lobster roll and clam shack guide</a>.</p>
     <h2>Jump to a region</h2>
     <p class="sub">The list is {regions_line()}.</p>
     {toc}
@@ -848,8 +822,8 @@ body = f"""{nav}
     <p class="kicker">{BRAND} guide · checked {CHECKED}</p>
     <h1>{h1}</h1>
     <p class="lede">{n} places along the shore and inland for a hot buttered lobster roll, fried clams, or both, each {checked_open(LOBSTER)}. {len(seas)} of them are seasonal ({len(seas_known)} post their dates, listed with each), so check before you drive.</p>
-    <div class="cta-row">{store_button()}<a class="btn btn-ghost" href="/explore/#g=lobster&amp;view=map">See them on a map</a></div>
-    <p class="pill">{store_note()}</p>
+    <div class="cta-row"><a class="btn" href="/explore/#g=lobster&amp;view=map">See them on a map</a></div>
+    <p class="pill">{APP_NOTE}</p>
   </section>
   <section id="about-lobster">
     <h2>Hot, with butter</h2>
@@ -857,7 +831,7 @@ body = f"""{nav}
     <h2>The {n} on this list</h2>
     <p>{n_roll} serve a lobster roll and {n_shack} are clam shacks, many both. {len(seas)} are seasonal; {len(seas_known)} post their season, which is listed with each place. The longest at the same address: {year_line(LOBSTER, 4)}. {oldest_link()}</p>
     <p>How we checked: {HOW_CHECKED}</p>
-    <p>The {BRAND} app sorts these stops by how close each one is to you and opens Apple Maps' card for today's hours, handy for shacks that only open in season. Heading inland instead? See the <a href="/connecticut-hot-dogs-burgers.html">hot dog and burger icons</a> and the <a href="/connecticut-diners-dairy-bars.html">dairy bars</a>.</p>
+    <p>The <a href="/explore/">web search</a> sorts these stops by how close each one is to you, and each links to Apple Maps for today's hours, handy for shacks that only open in season. Heading inland instead? See the <a href="/connecticut-hot-dogs-burgers.html">hot dog and burger icons</a> and the <a href="/connecticut-diners-dairy-bars.html">dairy bars</a>.</p>
     <h2>Jump to a region</h2>
     <p class="sub">The list is {regions_line()}.</p>
     {toc}
@@ -889,8 +863,8 @@ body = f"""{nav}
     <p class="kicker">{BRAND} guide · checked {CHECKED}</p>
     <h1>{h1}</h1>
     <p class="lede">{n} hot dog stands, steamed cheeseburger counters, and burger institutions around the state, each {checked_open(BURGERS)} on its own website, menu, or recent local news.</p>
-    <div class="cta-row">{store_button()}<a class="btn btn-ghost" href="/explore/#g=burgers&amp;view=map">See them on a map</a></div>
-    <p class="pill">{store_note()}</p>
+    <div class="cta-row"><a class="btn" href="/explore/#g=burgers&amp;view=map">See them on a map</a></div>
+    <p class="pill">{APP_NOTE}</p>
   </section>
   <section id="about-burgers">
     <h2>Steamed, stood at, driven to</h2>
@@ -898,7 +872,7 @@ body = f"""{nav}
     <h2>The {n} on this list</h2>
     <p>{n_dog} are hot dog places and {n_burg} are burger places, {n_steam} of them serving steamed cheeseburgers (in {e(and_list(steam_towns))}). The longest at the same address: {year_line(BURGERS, 4)}. {oldest_link()}</p>
     <p>How we checked: {HOW_CHECKED}</p>
-    <p>In the {BRAND} app, the closest counter comes first. Dessert next? The <a href="/connecticut-diners-dairy-bars.html">dairy bars and diners</a> are one page over.</p>
+    <p>In the <a href="/explore/">web search</a>, the closest counter comes first once you share your location. Dessert next? The <a href="/connecticut-diners-dairy-bars.html">dairy bars and diners</a> are one page over.</p>
     <h2>Jump to a region</h2>
     <p class="sub">The list is {regions_line()}.</p>
     {toc}
@@ -927,15 +901,15 @@ body = f"""{nav}
     <p class="kicker">{BRAND} guide · checked {CHECKED}</p>
     <h1>{h1}</h1>
     <p class="lede">{len(DINERS)} long-running diners and {len(DAIRY)} dairy bars, farm creameries, and ice cream stands, each {checked_open(DINERS_DAIRY)} on its own website, menu, or recent local news.</p>
-    <div class="cta-row">{store_button()}<a class="btn btn-ghost" href="/explore/#g=dairy&amp;view=map">See the dairy bars on a map</a></div>
-    <p class="pill">{store_note()}</p>
+    <div class="cta-row"><a class="btn" href="/explore/#g=dairy&amp;view=map">See the dairy bars on a map</a></div>
+    <p class="pill">{APP_NOTE}</p>
   </section>
   <section id="about-diners">
     <h2>Breakfast, then a cone</h2>
     <p>Diners on this list are the counter-and-booth kind, open for breakfast and lunch and often longer. Dairy bars range from farm stands that make ice cream from their own cows' milk to roadside walk-up windows. {dairy_seas} of the {len(DAIRY)} dairy bars are seasonal, so check the season (listed wherever a stand posts its dates) before you go.</p>
-    <p>Another {NAMED_DINER} listings carry "Diner" in the name. They're searchable in the app's directory but stay off this list until they've been checked by hand. Longest at one address on this page: {year_line(DINERS_DAIRY, 4)}. {oldest_link()}</p>
+    <p>Another {NAMED_DINER} listings carry "Diner" in the name. They're in the web search but stay off this list until they've been checked by hand. Longest at one address on this page: {year_line(DINERS_DAIRY, 4)}. {oldest_link()}</p>
     <p>How we checked: {HOW_CHECKED}</p>
-    <p>The {BRAND} app keeps diners and dairy bars as two lists, each sorted by distance from you. Lunch before the cone? Try the <a href="/connecticut-hot-dogs-burgers.html">hot dog and burger icons</a>.</p>
+    <p>The <a href="/explore/">web search</a> keeps diners and dairy bars as two lists, each sorted by distance from you once you share your location. Lunch before the cone? Try the <a href="/connecticut-hot-dogs-burgers.html">hot dog and burger icons</a>.</p>
     <h2>Jump to a region</h2>
     <p class="sub">The list is {regions_line()}.</p>
     {toc}
@@ -976,14 +950,14 @@ body = f"""{nav}
     <p class="kicker">{BRAND} · dated by address, researched {CHECKED}</p>
     <h1>{e(h1)}</h1>
     <p class="lede">{n} places from our hand-checked lists with a known year at the address where they stand now, oldest first. Two inns open the list: {e(first.name)} in {e(first.place_name)}, there since {first.founded}, and {e(second.name)} in {e(second.place_name)}, since {second.founded}.</p>
-    <div class="cta-row">{store_button()}<a class="btn btn-ghost" href="/explore/#g=oldest&amp;view=map">See them on a map</a></div>
-    <p class="pill">{store_note()}</p>
+    <div class="cta-row"><a class="btn" href="/explore/#g=oldest&amp;view=map">See them on a map</a></div>
+    <p class="pill">{APP_NOTE}</p>
   </section>
   <section id="about-oldest">
     <h2>How the years were checked</h2>
-    <p>A year here belongs to the address, not the business. Frank Pepe opened next door at 163 Wooster Street in 1925 but has baked at 157 since {PEPE.founded}, so {PEPE.founded} is the year listed; Louis' Lunch started as a lunch wagon in 1895, and its building was moved to Crown Street in {LOUIS.founded}. Each year comes from the restaurant's own history page or local news. A year is a fact, not a rating, and only places we checked by hand have one; the app's other {N_REST - n:,} restaurants don't.</p>
+    <p>A year here belongs to the address, not the business. Frank Pepe opened next door at 163 Wooster Street in 1925 but has baked at 157 since {PEPE.founded}, so {PEPE.founded} is the year listed; Louis' Lunch started as a lunch wagon in 1895, and its building was moved to Crown Street in {LOUIS.founded}. Each year comes from the restaurant's own history page or local news. A year is a fact, not a rating, and only places we checked by hand have one; the other {N_REST - n:,} restaurants don't.</p>
     <p>How we checked: {how_checked("the order is by years at the same address")}</p>
-    <p>The same list is the Oldest Places guide in the {BRAND} app and the <a href="/explore/#g=oldest">web search</a>. What these places serve is in the <a href="/new-haven-apizza.html">apizza</a>, <a href="/connecticut-lobster-rolls.html">lobster roll</a>, <a href="/connecticut-hot-dogs-burgers.html">hot dog and burger</a>, and <a href="/connecticut-diners-dairy-bars.html">diner and dairy bar</a> guides.</p>
+    <p>The same list is the Oldest Places guide in the <a href="/explore/#g=oldest">web search</a>. What these places serve is in the <a href="/new-haven-apizza.html">apizza</a>, <a href="/connecticut-lobster-rolls.html">lobster roll</a>, <a href="/connecticut-hot-dogs-burgers.html">hot dog and burger</a>, and <a href="/connecticut-diners-dairy-bars.html">diner and dairy bar</a> guides.</p>
     <h2>Jump to an era</h2>
     {toc}
     {town_line()}
@@ -1069,15 +1043,15 @@ for t in TOWN_PAGES:
     cw = checked_open([p for k in full for p in full[k]] or on_page)
     # promise only the sections this page has
     extra_long = and_list((["the town's hand-checked icons"] if icons else []) + (["its oldest restaurants"] if oldest else [])
-                          or [f"{n_town:,} restaurants in the free app"])
-    extra_short = and_list((["local icons"] if icons else []) + (["the oldest places in town"] if oldest else []) or [f"{n_town:,} places in the app"])
+                          or [f"{n_town:,} restaurants on the free map"])
+    extra_short = and_list((["local icons"] if icons else []) + (["the oldest places in town"] if oldest else []) or [f"{n_town:,} places on the map"])
     desc = fit([f"{L} in and near {t}, CT, {cw}, plus {extra_long}. Free, no ads, no ratings.",
                 f"{L} in and near {t}, CT, {cw}, plus {extra_long}. Free, no ratings.",
                 f"{L} in and near {t}, Connecticut, {cw}, plus {extra_long}.",
                 f"{L} in and near {t}, CT, {cw}, plus {extra_short}. Free, no ratings.",
                 f"{L} in and near {t}, CT, {cw}, plus {extra_short}.",
                 f"{L} near {t}, CT, {cw}, plus {extra_short}.",
-                f"Hand-checked {lwl} in and near {t}, Connecticut, each {cw}, plus {extra_long}, in a free app.",
+                f"Hand-checked {lwl} in and near {t}, Connecticut, each {cw}, plus {extra_long}, on a free map.",
                 f"Hand-checked {lwl} in and near {t}, Connecticut, each {cw}, plus {extra_short} and the nearest classics.",
                 f"Hand-checked {lwl} in and near {t}, CT, {cw}, plus {extra_short}.",
                 f"Hand-checked {lwl} near {t}, CT, {cw}, plus {extra_short}."], 140, 160)
@@ -1088,15 +1062,15 @@ for t in TOWN_PAGES:
     far_labels = [FAR_LABEL[k] for k, *_ in SECTIONS if counts[k] and nearest_only[k]]
     lede = (f"In and around {e(t)}, our lists hold {e(and_list(lead_bits))}, each {cw}." if lead_bits else "")
     lede += f" For hand-checked {e(and_list(far_labels))}, the nearest are a drive away, and they're listed below." if far_labels else ""
-    lede += f" Beyond the lists, the {BRAND} app's directory covers {n_town:,} restaurants, cafés, bars, and bakeries in {e(t)}, nearest first."
+    lede += f" Beyond the lists, the web search covers {n_town:,} restaurants, cafés, bars, and bakeries in {e(t)}, nearest first once you share your location."
     parts = [f"""{nav}
   <main id="main">
   <section class="hero">
     <p class="kicker">{BRAND} · {e(t)}, Connecticut{f" · including {e(and_list(villages))}" if villages else ""}</p>
     <h1>{e(h1)}</h1>
     <p class="lede">{lede.strip()}</p>
-    <div class="cta-row">{store_button()}<a class="btn btn-ghost" href="{e(explore_url(g="all", town=t))}">Search {e(t)}</a></div>
-    <p class="pill">{store_note()}</p>"""]
+    <div class="cta-row"><a class="btn" href="{e(explore_url(g="all", town=t))}">Search {e(t)}</a></div>
+    <p class="pill">{APP_NOTE}</p>"""]
     if villages:
         vtxt = f"{e(and_list(villages))} {'is a village' if len(villages) == 1 else 'are villages'} in the town of {e(t)}, so places there are listed under {e(t)}."
         for v in split:
@@ -1111,7 +1085,7 @@ for t in TOWN_PAGES:
     vbits = [f"{c:,} in {e(v)}" for v, c in vill.most_common(3) if c >= 3]
     # the town's own count, not "search <town> and N come up": a search also finds places named for the town elsewhere
     # ("Hartford Road Pizza" in Manchester, "New Milford Pizza Station"), so it can return more
-    facts.append(f"In the app's directory, {e(t)} has {n_town:,} places to eat and drink" + (f", {and_list(vbits)}" if vbits else "")
+    facts.append(f"In the directory, {e(t)} has {n_town:,} places to eat and drink" + (f", {and_list(vbits)}" if vbits else "")
                  + (f". {and_list(f'{e(k)} ({c:,})' for k, c in top)} lead the mix." if top else "."))
     n_lic = sum(1 for p in here_all if p.r.get("t") == 2)
     if n_lic:
@@ -1128,7 +1102,7 @@ for t in TOWN_PAGES:
         facts.append(f"None of the {len(HC)} places on our hand-checked lists is in {e(t)} yet, so the classics below come from nearby towns.")
     if casino:
         hosts = sorted({p.host for p in casino})
-        facts.append(f"{len(casino)} of them are inside {e(and_list(hosts))}, on tribal land; the app labels each one.")
+        facts.append(f"{len(casino)} of them are inside {e(and_list(hosts))}, on tribal land; each one is labeled.")
     if fvt:
         facts.append(f"{e(t)} is in the Farmington Valley Health District, which posts official ratings; we matched {len(rated)} places here to one (more below).")
     parts.append(f'<section id="about-town"><h2>{e(t)} at a glance</h2><p>{" ".join(facts)}</p></section>')
@@ -1344,7 +1318,7 @@ body = f"""{nav}
   <section class="ex-hero">
     <p class="kicker">{BRAND} · web search and map</p>
     <h1>Search Connecticut restaurants</h1>
-    <p class="sub"><span class="ex-long">Look up {N_REST:,} restaurants, cafés, bars, and bakeries across {N_TOWNS} Connecticut towns by name, town, village, street, or dish. The hand-checked guides come first: {len(APIZZA)} apizza places, {len(LOBSTER)} lobster roll and clam shack stops, {len(BURGERS)} hot dog and burger icons, {len(DINERS)} diners, and {len(DAIRY)} dairy bars, from the same data file as the iPhone and iPad app. What you save stays in this browser.</span><span class="ex-short">{N_REST:,} places in {N_TOWNS} towns; the hand-checked guides come first.</span></p>
+    <p class="sub"><span class="ex-long">Look up {N_REST:,} restaurants, cafés, bars, and bakeries across {N_TOWNS} Connecticut towns by name, town, village, street, or dish. The hand-checked guides come first: {len(APIZZA)} apizza places, {len(LOBSTER)} lobster roll and clam shack stops, {len(BURGERS)} hot dog and burger icons, {len(DINERS)} diners, and {len(DAIRY)} dairy bars. What you save stays in this browser.</span><span class="ex-short">{N_REST:,} places in {N_TOWNS} towns; the hand-checked guides come first.</span></p>
   </section>
   <noscript><p>The search needs JavaScript. The guides work without it: {", ".join(f'<a href="/{u}">{e(n.lower())}</a>' for u, n in GUIDE_PAGES + [OLDEST_PAGE])}.</p></noscript>
   <div id="ex-app" aria-busy="true">
@@ -1380,8 +1354,8 @@ body = f"""{nav}
   <div id="ex-panel" class="ex-panel" role="complementary" aria-labelledby="ex-pname" hidden></div>
   </main>
 <script>
-// read by explore.js for the place panel's app link (set APP_STORE_URL in scripts/make-site.py)
-window.APP_STORE_URL = {json.dumps(APP_STORE_URL)};
+// read by explore.js: whether Eats Ranked is on the App Store yet (APP_LIVE in scripts/make-site.py)
+window.APP_LIVE = {json.dumps(APP_LIVE)};
 {open(f"{ROOT}/scripts/explore.js").read()}
 </script>"""
 webapp_ld = {"@context": "https://schema.org", "@type": "WebApplication", "name": f"{BRAND} web app", "url": url,
@@ -1393,85 +1367,45 @@ explore_head = ('<link rel="preload" href="/data/core.json" as="fetch" crossorig
 written.append(page("explore/index.html", title, desc, body, [webapp_ld, bc], extra_css=EXPLORE_CSS, head_extra=explore_head))
 
 # ---------------------------------------------------------------- landing page
-# App screenshots: screenshots/<name>.png (scripts/capture-screenshots.sh; outside docs/, so the full-size captures aren't
-# published) -> docs/img/screen-<name>.png (480 px) + .webp. The strip appears once they exist.
-SHOT_SRC = f"{ROOT}/screenshots"
-SHOTS = [("home", "Connecticut Eats home screen: New Haven Apizza, Lobster Rolls & Clam Shacks, Burger & Hot Dog Icons, Diners, Dairy Bars, and Connecticut Icons guides, with a search box for the whole directory.", "Guides for apizza, the shore, and the road."),
-         ("apizza", "New Haven Apizza list in Connecticut Eats, sorted by distance from the New Haven Green.", "Apizza nearest you first."),
-         ("lobster", "Lobster Rolls & Clam Shacks list in Connecticut Eats, with seasonal shacks labeled.", "Lobster rolls and clam shacks, with their seasons."),
-         ("detail", "Frank Pepe Pizzeria Napoletana in Connecticut Eats: address, a button for hours and photos in Apple Maps, and its years on Wooster Street.", "Each place, with Apple Maps' live card."),
-         ("map", "Connecticut Eats map of Connecticut with pins for apizza, lobster rolls, and dairy bars.", "The map, by apizza, shack, or dairy bar.")]
-if os.path.isdir(SHOT_SRC):
-    os.makedirs(f"{DOCS}/img", exist_ok=True)
-for name, _, _ in SHOTS:
-    src, png, webp = f"{SHOT_SRC}/{name}.png", f"{DOCS}/img/screen-{name}.png", f"{DOCS}/img/screen-{name}.webp"
-    if os.path.exists(src) and (not os.path.exists(png) or os.path.getmtime(png) < os.path.getmtime(src)):
-        subprocess.run(["sips", "--resampleWidth", "480", src, "--out", png], check=True, capture_output=True)
-        if shutil.which("cwebp"):
-            subprocess.run(["cwebp", "-quiet", "-q", "84", png, "-o", webp], check=True)
-shot_html = []
-for name, alt, cap in [s for s in SHOTS if os.path.exists(f"{DOCS}/img/screen-{s[0]}.png")]:
-    w, h = png_size(f"{DOCS}/img/screen-{name}.png")
-    source = f'<source srcset="/img/screen-{name}.webp" type="image/webp">' if os.path.exists(f"{DOCS}/img/screen-{name}.webp") else ""
-    # all lazy: the strip starts far below the fold on a phone, and the hero has no image
-    shot_html.append(f'<li><picture>{source}<img src="/img/screen-{name}.png" alt="{e(alt)}" width="{w}" height="{h}" loading="lazy" decoding="async"></picture><p>{e(cap)}</p></li>')
-screens_section = f"""
-  <section id="screens">
-    <h2>What it looks like</h2>
-    <ul class="shots" tabindex="0" aria-label="Connecticut Eats app screenshots">
-      {"".join(shot_html)}
-    </ul>
-  </section>
-""" if shot_html else ""
-
 fv_list = and_list(FV_TOWNS)
 N_NH_APIZZA = sum(1 for p in APIZZA if p.city == "New Haven")
 N_LOBSTER_SEASONAL = sum(1 for p in LOBSTER if p.seasonal)
 LOBSTER_TOWNS = {p.city for p in LOBSTER}
 assert {"Greenwich", "Stonington"} <= LOBSTER_TOWNS, "the home page says the lobster list runs from Greenwich to Stonington"
 STEAM_TOWNS = sorted({p.city for p in BURGERS if p.kinds & KIND["steamed cheeseburger"]})
-# Connecticut's own questions first (apizza, the warm lobster roll, inspections, the casinos), then how the app works
+# Connecticut's own questions first (apizza, the warm lobster roll, inspections, the casinos), then how the guide works
 faq = [
     ("What is apizza, and how do you say it?", f"It's New Haven's pizza, said \"ah-BEETS\": a thin, chewy crust charred in a very hot brick oven and served on a sheet pan. A plain tomato pie comes with grated cheese and no mozzarella unless you ask for \"mootz\". Our apizza list has {len(APIZZA)} pizzerias, {N_NH_APIZZA} of them in New Haven itself."),
     ("Is a Connecticut lobster roll hot or cold?", f"Hot. The Connecticut roll is lobster meat warmed in melted butter on a toasted roll; the cold one dressed with mayonnaise is the Maine style. Plenty of the {len(LOBSTER)} stops on our lobster roll and clam shack list serve both, and {N_LOBSTER_SEASONAL} of them are seasonal."),
     ("Who checked the apizza and lobster roll lists?", f"We did, by hand, in {CHECKED}. Every place on the apizza, lobster roll and clam shack, hot dog and burger, diner, dairy bar, and Little Poland lists needed a 2025 or 2026 source, such as its own site or menu, local news, or a tourism listing. The rest of the {N_REST:,} places in the directory come from Overture Maps' open place data, the Connecticut Department of Consumer Protection's liquor-permit list, and the City of Hartford's food licenses."),
-    ("Does Connecticut publish restaurant inspection grades?", f"Not statewide. Connecticut posts no statewide restaurant inspection results or grades, and we don't invent any. The exception is the Farmington Valley Health District, which grades restaurants in its {N_FV} towns ({fv_list}) A, B, C, or U and requires each to post its grade. For the {len(FV):,} places we matched to its list, the app and the web search show that official grade with its date."),
+    ("Does Connecticut publish restaurant inspection grades?", f"Not statewide. Connecticut posts no statewide restaurant inspection results or grades, and we don't invent any. The exception is the Farmington Valley Health District, which grades restaurants in its {N_FV} towns ({fv_list}) A, B, C, or U and requires each to post its grade. For the {len(FV):,} places we matched to its list, the web search shows that official grade with its date."),
     ("Are the Foxwoods and Mohegan Sun restaurants in it?", f"Yes. {len(CASINO)} restaurants inside the two casinos are listed, each marked as inside Foxwoods, on Mashantucket Pequot tribal land, or inside Mohegan Sun, on Mohegan tribal land."),
-    ("Does Connecticut Eats cost anything, or rank places by ratings?", "No to both. It's free, with no ads, nothing to buy, and no account, and it keeps no ratings or reviews, so no list is sorted by them. A place's \"Ratings, hours & photos\" button opens Apple Maps' live card; the ratings, hours, and photos there are Apple's."),
-    ("Why would it ask for my location?", "To sort places by how far they are from you, and only if you say yes. Your location stays on your iPhone or iPad, or in your browser on the web search, and never reaches us. Say no and everything else still works."),
-    ("A shack closed or a pizzeria is missing. Where do I tell you?", f"Write to {EMAIL} with the place and the town it's in. We fix it in the next update of the app and this site."),
+    ("Does Connecticut Eats cost anything, or rank places by ratings?", "No to both. It's free, with no ads, nothing to buy, and no account, and it keeps no ratings or reviews, so no list is sorted by them. A place's \"Hours, photos & more\" button opens Apple Maps' live card; the ratings, hours, and photos there are Apple's."),
+    ("Why would it ask for my location?", "To sort places by how far they are from you, and only if you say yes. Your location stays in your browser and never reaches us. Say no and everything else still works."),
+    ("A shack closed or a pizzeria is missing. Where do I tell you?", f"Write to {EMAIL} with the place and the town it's in. We fix it in the next update of this site."),
 ]
 faq_html = "".join(f"<details><summary>{e(q)}</summary><p>{e(a)}</p></details>" for q, a in faq)
 faq_ld = {"@context": "https://schema.org", "@type": "FAQPage", "@id": f"{DOMAIN}/#faq",
           "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in faq]}
-app_entity = {"@type": "MobileApplication", "@id": f"{DOMAIN}/#app", "name": BRAND,
-              "alternateName": [SHORT, f"{BRAND}: {TAGLINE}"],
-              "description": f"A free guide to {N_REST:,} Connecticut restaurants, with hand-checked lists of {len(APIZZA)} New Haven apizza places, {len(LOBSTER)} lobster roll and clam shack stops, {len(BURGERS)} hot dog and burger icons, {len(DINERS)} diners, and {len(DAIRY)} dairy bars. Sort by distance, open Apple Maps' live place card for hours and photos, and save places for later.",
-              "url": f"{DOMAIN}/", "image": f"{DOMAIN}/og.png",
-              "operatingSystem": "iOS, iPadOS", "applicationCategory": "TravelApplication", "applicationSubCategory": "Food & Drink",
-              "inLanguage": "en", "publisher": {"@id": ORG_ID},
-              "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD", "category": "free"}}
-if os.path.exists(f"{DOCS}/img/screen-home.png"):
-    app_entity["screenshot"] = f"{DOMAIN}/img/screen-home.png"
-app_ld = {"@context": "https://schema.org", "@graph": [
-    app_entity,
+site_ld = {"@context": "https://schema.org", "@graph": [
     ORG,
-    {"@type": "WebSite", "@id": f"{DOMAIN}/#website", "name": BRAND, "alternateName": [SHORT, f"{BRAND} app"], "url": f"{DOMAIN}/",
+    {"@type": "WebSite", "@id": f"{DOMAIN}/#website", "name": BRAND, "alternateName": [SHORT], "url": f"{DOMAIN}/",
+     "description": f"A free guide to {N_REST:,} Connecticut restaurants, with hand-checked lists of {len(APIZZA)} New Haven apizza places, {len(LOBSTER)} lobster roll and clam shack stops, {len(BURGERS)} hot dog and burger icons, {len(DINERS)} diners, and {len(DAIRY)} dairy bars.",
      "inLanguage": "en", "publisher": {"@id": ORG_ID}}]}
 title = fit([f"Connecticut Restaurants, Apizza & Lobster Rolls | {SHORT}", f"{BRAND}: Restaurants, Apizza & Lobster Rolls"], 50, 60)
 # "New Haven-style": only some of the apizza places are in New Haven; "and clam shack": a few of the lobster stops are shacks
 # without a lobster roll
-desc = fit([f"Free app for Connecticut restaurants: {N_REST:,} places in {N_TOWNS} towns, plus {len(APIZZA)} New Haven-style apizza spots and {len(LOBSTER)} lobster roll and clam shack stops checked by hand.",
-            f"Free app for Connecticut restaurants: {N_REST:,} places in {N_TOWNS} towns, plus New Haven apizza and lobster roll stops we checked by hand. iPhone and iPad."], 140, 160)
+desc = fit([f"Free guide to Connecticut restaurants: {N_REST:,} places in {N_TOWNS} towns, plus {len(APIZZA)} New Haven-style apizza spots and {len(LOBSTER)} lobster roll and clam shack stops checked by hand.",
+            f"Free guide to Connecticut restaurants: {N_REST:,} places in {N_TOWNS} towns, plus New Haven apizza and lobster roll stops we checked by hand. Free on the web."], 140, 160)
 town_cards = "".join(f'<li><a href="{town_url(t)}">{e(t)}</a></li>' for t in TOWN_PAGES)
 fv_links = " and ".join(f'<a href="{e(explore_url(g="all", town=t))}">{e(t)}</a>' for t in ("Farmington", "Simsbury"))
 body = f"""  <main id="main">
   <section class="hero">
-    <p class="kicker">{BRAND} for iPhone and iPad · {e(TAGLINE)}</p>
+    <p class="kicker">{BRAND} · {e(TAGLINE)}</p>
     <h1>Connecticut restaurants, from Wooster Street to the shoreline</h1>
     <p class="lede">Look up any of {N_REST:,} restaurants, cafés, bars, and bakeries across {N_TOWNS} Connecticut towns, or start with the lists we checked by hand: coal- and brick-oven apizza in New Haven, warm buttered lobster rolls from Greenwich to Stonington, steamed cheeseburgers in {e(and_list(STEAM_TOWNS))}, and a dairy bar for the drive home.</p>
-    <div class="cta-row">{store_button()}<a class="btn btn-ghost" href="/explore/">Search on the web</a><span class="pill">{store_note("No ads, no account, no charge.")}</span></div>
-    <ul class="stats" aria-label="What's in the app">
+    <div class="cta-row"><a class="btn" href="/explore/">Search Connecticut restaurants</a><span class="pill">No ads, no account, no charge. Also in {APP_LINK}, {APP_WHEN}.</span></div>
+    <ul class="stats" aria-label="What's in the guide">
       <li><b>{len(APIZZA)}</b><span>apizza places</span></li>
       <li><b>{len(LOBSTER)}</b><span>lobster roll &amp; clam shack stops</span></li>
       <li><b>{len(DINERS_DAIRY)}</b><span>diners &amp; dairy bars</span></li>
@@ -1492,10 +1426,9 @@ body = f"""  <main id="main">
       <li class="step"><div class="n" aria-hidden="true">3</div><div><h3>Head out.</h3><p>Tap through to Apple Maps for today's hours and photos, call before you drive, get directions, or save the place for a shoreline weekend.</p></div></li>
     </ol>
   </section>
-{screens_section}
   <section id="guides">
     <h2>Connecticut food guides</h2>
-    <p class="sub">The same hand-checked lists as the app, as pages you can read and share.</p>
+    <p class="sub">The hand-checked lists, as pages you can read and share.</p>
     <div class="grid2">
       <a class="card" href="/new-haven-apizza.html"><h3>New Haven apizza guide</h3><p>{len(APIZZA)} pizzerias by region and town, the Wooster Street originals and their branches included.</p></a>
       <a class="card" href="/connecticut-lobster-rolls.html"><h3>Lobster rolls &amp; clam shacks</h3><p>{len(LOBSTER)} stops from Greenwich to Stonington and inland, with the season wherever a shack posts one.</p></a>
@@ -1509,23 +1442,23 @@ body = f"""  <main id="main">
 
   <section id="towns">
     <h2>Apizza and lobster rolls by town</h2>
-    <p class="sub">{len(TOWN_PAGES)} town pages, from New Haven and Hartford to Groton and Simsbury: what's on our lists in each town, the nearest classics, and how many places the app lists there.</p>
+    <p class="sub">{len(TOWN_PAGES)} town pages, from New Haven and Hartford to Groton and Simsbury: what's on our lists in each town, the nearest classics, and how many places the directory lists there.</p>
     <ul class="towns">{town_cards}</ul>
   </section>
 
   <section id="inspections">
     <h2>Health grades, where Connecticut has them</h2>
-    <p class="sub">Connecticut publishes no statewide restaurant inspection results or grades, and we don't make our own. One district does grade: the Farmington Valley Health District rates restaurants in its {N_FV} towns A, B, C, or U and requires each to post its grade. For the {len(FV):,} places we matched to its published list, the app and the <a href="/explore/">web search</a> show that official grade and the date it was given. Try {fv_links} in the web search.</p>
+    <p class="sub">Connecticut publishes no statewide restaurant inspection results or grades, and we don't make our own. One district does grade: the Farmington Valley Health District rates restaurants in its {N_FV} towns A, B, C, or U and requires each to post its grade. For the {len(FV):,} places we matched to its published list, the <a href="/explore/">web search</a> shows that official grade and the date it was given. Try {fv_links} in the web search.</p>
   </section>
 
   <section id="pricing">
     <h2>No price, no ads, no sign-in</h2>
-    <p class="sub">{BRAND} costs nothing and shows no ads. There's nothing to buy inside it and no account to make. The directory ships inside the app, so the lists still open on a Noank dock or a Litchfield Hills back road with no signal.</p>
+    <p class="sub">{BRAND} costs nothing and shows no ads. There's nothing to buy and no account to make. The guides and the search are open to anyone with a browser. The Eats Ranked app keeps a state's lists on the phone, so they still open on a Noank dock or a Litchfield Hills back road with no signal.</p>
   </section>
 
   <section id="privacy">
-    <h2>What the app knows about you: nothing</h2>
-    <p class="sub">The app sends us nothing. If you allow location, your phone uses it to sort places by distance, and saved places stay on the phone too. This website sets no cookies and loads no trackers. <a href="/privacy.html">Read the privacy policy</a>.</p>
+    <h2>What this site knows about you: nothing</h2>
+    <p class="sub">This site sends us nothing. If you share your location, your browser uses it to sort places by distance, and saved places stay in your browser too. It sets no cookies and loads no trackers. <a href="/privacy.html">Read the privacy policy</a>.</p>
   </section>
 
   <section id="faq">
@@ -1535,11 +1468,11 @@ body = f"""  <main id="main">
 
   <section id="download" class="final">
     <h2>Find the next pie</h2>
-    <p class="sub">{f"{BRAND} is free on the App Store for iPhone and iPad." if APP_STORE_URL else f"{BRAND} for iPhone and iPad is headed for the App Store, and it will be free."}</p>
-    <div class="cta-row">{store_button()}</div>
+    <p class="sub">The guides and the web search are free and open now. The same Connecticut guide is in {APP_LINK}, one free app with the state guides inside, {APP_WHEN}.</p>
+    <div class="cta-row"><a class="btn" href="/explore/">Search on the web</a><a class="btn btn-ghost" href="{APP_URL}" rel="noopener">About the Eats Ranked app</a></div>
   </section>
   </main>"""
-written.append(page("index.html", title, desc, body, [app_ld, faq_ld]))
+written.append(page("index.html", title, desc, body, [site_ld, faq_ld]))
 
 # ---------------------------------------------------------------- privacy and terms
 # every localStorage key the web app writes (explore.js prefixes each with "ce-"), named on the privacy page; the assert keeps
@@ -1554,40 +1487,31 @@ body = f"""{nav}
   <main id="main" class="legal">
   <section class="hero">
     <h1>Privacy policy</h1>
-    <p class="lede">Short version: the {BRAND} app collects nothing about you, and this website doesn't track you. Last updated {nice_date(PRIVACY_UPDATED)}.</p>
+    <p class="lede">Short version: this website doesn't track you. No account, no analytics, no ads, no cookies. Last updated {nice_date(PRIVACY_UPDATED)}.</p>
   </section>
   <section>
-    <h2>The app</h2>
-    <ul>
-      <li><b>No account, no analytics, no ads.</b> The app has no sign-in, no advertising, and no analytics or crash-reporting code. We receive no data from it.</li>
-      <li><b>Location.</b> If you allow it, your location is used on your device to sort places by distance and show where you are on the map. It is never sent to us. You can turn it off in Settings at any time.</li>
-      <li><b>Saved places and filters</b> are stored only on your device and are deleted when you delete the app.</li>
-      <li><b>Apple Maps.</b> When you open a place's hours and photos, or ask for directions, the app asks Apple Maps for that place. Apple handles that request under <a href="https://www.apple.com/legal/privacy/" rel="noopener">Apple's privacy policy</a>, as it does for any app that shows a map.</li>
-      <li><b>Data updates.</b> When you open the app, it checks this website for newer restaurant data, at most once a day (or an hour later if a check didn't go through), and downloads it when there is some. These requests carry no location or identifiers. GitHub, which hosts this site, may keep standard server logs of them, as it does for any visit here.</li>
-      <li><b>Spotlight.</b> The app adds its hand-checked places to your device's search index so you can find them from Spotlight. That index stays on your device.</li>
-      <li><b>Calls, websites, and email</b> you start from a place open in the Phone app, your browser or Mail, and are handled by them.</li>
-    </ul>
-    <p>On the App Store, the app's privacy label {'is' if APP_STORE_URL else 'will be'} "Data Not Collected".</p>
     <h2>This website</h2>
     <p>The site is static pages hosted on GitHub Pages. It sets no cookies and loads no analytics, fonts, maps, or scripts from anyone else. GitHub may keep standard server logs, such as IP addresses, for security; see <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub's privacy statement</a>.</p>
     <p>The <a href="/explore/">web search</a> keeps {STORAGE_TEXT} in your browser's local storage, on your device only; clearing your browser's site data deletes them. If you tap "Use my location", open the "Near me" guide, or sort by "Nearest", your browser asks first, and your location is used in the page to sort by distance. It is never sent to us or anyone else.</p>
+    <h2>The Eats Ranked app</h2>
+    <p>On iPhone and iPad, the Connecticut guide is part of the Eats Ranked app, {APP_WHEN}. Eats Ranked has its own privacy policy at <a href="{APP_PRIVACY_URL}" rel="noopener">eatsranked.com/privacy.html</a>. In short, it collects nothing about you. When it downloads or refreshes the Connecticut guide it fetches data files from this website, in requests that carry no location and no identifier; GitHub may log them as it does any visit here.</p>
     <h2>Email</h2>
     <p>If you email us, we use your message and address only to reply and to fix the listing you told us about. We don't add you to a mailing list or share your address.</p>
     <h2>Children</h2>
-    <p>The app collects no personal information from anyone, including children.</p>
+    <p>This website collects no personal information from anyone, including children.</p>
     <h2>Changes and contact</h2>
     <p>If this policy changes, the new version will be posted here with a new date. Questions: <a href="mailto:{EMAIL}">{EMAIL}</a>.</p>
   </section>
   </main>"""
-written.append(page("privacy.html", "Privacy Policy: Connecticut Eats Apizza & Restaurant App",
-                    fit(["The Connecticut Eats privacy policy: the app collects no data, keeps your location and saved places on your device, and this site sets no cookies."], 140, 160),
+written.append(page("privacy.html", "Privacy Policy: Connecticut Eats Apizza & Restaurant Guide",
+                    fit(["The Connecticut Eats privacy policy: this website collects no data, keeps your location and saved places in your browser, and sets no cookies."], 140, 160),
                     body, [bc]))
 
 notice_lines = [l for l in open(f"{ROOT}/ConnecticutEats/Resources/Licenses/Foursquare-NOTICE.txt").read().split("\n") if l.strip()]
 notice_body = [l for l in notice_lines if not l.startswith("Notice of changes")]   # the app's own copy names the wrong app; ours is below
 notice_html = "".join(f"<p>{e(l)}</p>" for l in notice_body) + (
     f"<p>Notice of changes: {BRAND} filtered the Data to eating and drinking places in Connecticut, removed duplicates and closed, "
-    "adult, or unverifiable listings, and reformatted it for this app and website (2026).</p>")
+    "adult, or unverifiable listings, and reformatted it for this website (2026).</p>")
 assert "Wisconsin" not in notice_html
 # the license texts travel with the data files (docs/data/*.json) too, as the Foursquare NOTICE asks for flat-file copies
 LIC_SRC = f"{ROOT}/ConnecticutEats/Resources/Licenses"
@@ -1600,41 +1524,41 @@ body = f"""{nav}
   <main id="main" class="legal">
   <section class="hero">
     <h1>Terms of use</h1>
-    <p class="lede">The plain-language terms for the {BRAND} app and this website. Last updated {nice_date(TERMS_UPDATED)}.</p>
+    <p class="lede">The plain-language terms for {BRAND}, this website. Last updated {nice_date(TERMS_UPDATED)}.</p>
   </section>
   <section>
-    <h2>What the app is</h2>
+    <h2>What {BRAND} is</h2>
     <p>{BRAND} is a free guide to restaurants in Connecticut. It is provided as is, for personal use, without charge and without warranties of any kind.</p>
     <h2>Check before you go</h2>
     <p>Restaurants open, close, and change their hours and menus, and shacks and dairy bars close for the season. Dishes, seasons, and years at an address are what each place or a named source said when we checked in {CHECKED}. We work to keep the lists right, but we can't promise that any listing is current or complete. Call the restaurant before you make the trip.</p>
     <h2>Health ratings</h2>
-    <p>Connecticut has no statewide restaurant inspection results or grades, and {BRAND} doesn't grade restaurants. For the {N_FV} towns of the Farmington Valley Health District ({fv_list}), the app and the web search show the district's own official rating (A Excellent, B Good, C Fair, or U Unsatisfactory) with its date, as the district published it. A rating describes one inspection on that day. For the official record, see the Farmington Valley Health District.</p>
+    <p>Connecticut has no statewide restaurant inspection results or grades, and {BRAND} doesn't grade restaurants. For the {N_FV} towns of the Farmington Valley Health District ({fv_list}), the web search shows the district's own official rating (A Excellent, B Good, C Fair, or U Unsatisfactory) with its date, as the district published it. A rating describes one inspection on that day. For the official record, see the Farmington Valley Health District.</p>
     <h2>Casino restaurants</h2>
-    <p>Restaurants inside Foxwoods Resort Casino and Mohegan Sun are on Mashantucket Pequot and Mohegan tribal land, and the app labels them that way.</p>
+    <p>Restaurants inside Foxwoods Resort Casino and Mohegan Sun are on Mashantucket Pequot and Mohegan tribal land, and this site labels them that way.</p>
     <h2>Other people's content</h2>
-    <p>Hours, photos and other details in each place card come from Apple Maps and are Apple's and its providers', under Apple's terms. Restaurant names and trademarks belong to their owners. James Beard Foundation and James Beard Award are trademarks of the James Beard Foundation; honors are reported as facts. {BRAND} is not affiliated with, endorsed by, or operated by the State of Connecticut, its Department of Consumer Protection or Department of Public Health, the City of Hartford, the Farmington Valley Health District, the Mashantucket Pequot or Mohegan tribes or their casinos, the University of Connecticut, the James Beard Foundation, Apple, or any restaurant or chain.</p>
+    <p>The web search links each place to Apple Maps; the hours, photos and other details there are Apple's and its providers', under Apple's terms. Restaurant names and trademarks belong to their owners. James Beard Foundation and James Beard Award are trademarks of the James Beard Foundation; honors are reported as facts. {BRAND} is not affiliated with, endorsed by, or operated by the State of Connecticut, its Department of Consumer Protection or Department of Public Health, the City of Hartford, the Farmington Valley Health District, the Mashantucket Pequot or Mohegan tribes or their casinos, the University of Connecticut, the James Beard Foundation, Apple, or any restaurant or chain.</p>
     <h2 id="sources">Data sources and licenses</h2>
     <ul>
       <li>Overture Maps Foundation places data (overturemaps.org), release {e(D.get("overture", ""))}, filtered and reformatted for {BRAND}. Data from Meta, Microsoft, DAC, and BrightQuery under the Community Data License Agreement, Permissive 2.0 (<a href="/licenses/CDLA-Permissive-2.0.txt">CDLA Permissive 2.0 text</a>); data from Foursquare under the Apache License 2.0 (<a href="/licenses/Apache-2.0.txt">Apache 2.0 text</a>; <a href="/licenses/Foursquare-NOTICE.txt">NOTICE</a>, also below); data from AllThePlaces under CC0 1.0. The same licenses cover the web search's data files.</li>
-      <li>Connecticut Department of Consumer Protection, State Licenses and Credentials (<a href="https://data.ct.gov/Business/State-Licenses-and-Credentials/ngch-56tr" rel="noopener">data.ct.gov</a>), public domain: on-premise liquor permits, used for the business's trade name, address, and permit type only. The State of Connecticut makes no warranty as to the data and does not endorse this app.</li>
-      <li>City of Hartford open data (data.hartford.gov): current food establishment licenses, modified for use here. The City of Hartford makes no warranty as to the data and does not endorse this app.</li>
+      <li>Connecticut Department of Consumer Protection, State Licenses and Credentials (<a href="https://data.ct.gov/Business/State-Licenses-and-Credentials/ngch-56tr" rel="noopener">data.ct.gov</a>), public domain: on-premise liquor permits, used for the business's trade name, address, and permit type only. The State of Connecticut makes no warranty as to the data and does not endorse this site.</li>
+      <li>City of Hartford open data (data.hartford.gov): current food establishment licenses, modified for use here. The City of Hartford makes no warranty as to the data and does not endorse this site.</li>
       <li>Farmington Valley Health District food service ratings by town (<a href="https://fvhd.org/environmental-health/food/food-ratings/" rel="noopener">fvhd.org</a>), shown as published with their dates; fetched {nice_date(D["fvhd_fetched"])}.</li>
       <li>U.S. Census Bureau cartographic boundary files (public domain): the outlines of Connecticut's {N_ALL_TOWNS} towns, used to place each restaurant in its town and to draw the web map.</li>
       <li>James Beard Foundation: award, nominee, semifinalist, and America's Classics history, checked against the foundation's own announcements.</li>
       <li>Apizza, lobster rolls, clam shacks, hot dog and burger icons, diners, dairy bars, and years at an address: our own research, with a source recorded for every place.</li>
-      <li>Maps, place cards, and directions in the app: Apple Maps.</li>
+      <li>Maps, place cards, and directions in the Eats Ranked app: Apple Maps.</li>
     </ul>
     <h2>Foursquare NOTICE</h2>
     <blockquote>{notice_html}</blockquote>
     <h2>Corrections</h2>
     <p>If a listing is wrong, or you own a restaurant and want something fixed, email <a href="mailto:{EMAIL}">{EMAIL}</a>. We fix mistakes in the next update.</p>
     <h2>Liability</h2>
-    <p>To the extent the law allows, we are not liable for any loss arising from use of the app or site, including a wasted drive to a closed shack. Connecticut law governs these terms.</p>
+    <p>To the extent the law allows, we are not liable for any loss arising from use of this site, including a wasted drive to a closed shack. Connecticut law governs these terms.</p>
     <h2>Changes</h2>
     <p>We may update these terms; the current version and its date are always on this page. See also the <a href="/privacy.html">privacy policy</a>.</p>
   </section>
   </main>"""
-written.append(page("terms.html", "Terms of Use: Connecticut Eats Apizza & Restaurant App",
+written.append(page("terms.html", "Terms of Use: Connecticut Eats Apizza & Restaurant Guide",
                     fit(["The Connecticut Eats terms of use: a free Connecticut restaurant guide, provided as is. Check before you go, and see where every listing comes from."], 140, 160),
                     body, [bc]))
 
