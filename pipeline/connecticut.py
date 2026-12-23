@@ -390,7 +390,7 @@ A["in21"] = A.gi.notna()
 kgrid = {}
 for j, (la, lo) in enumerate(zip(o.lat, o.lon)):
     kgrid.setdefault((round(la / 0.0015), round(lo / 0.002)), []).append(j)
-merge, same_lic = {}, set()
+merge, same_lic, second = {}, set(), {}
 for ai, r in A.iterrows():
     if not r.k:
         continue
@@ -404,7 +404,7 @@ for ai, r in A.iterrows():
                 s = name_sim(r.k, o.k.iat[j]) if o.k.iat[j] else 0
                 if o.official.iat[j]:   # a listing with its own license: only the same business's second license
                     if dist <= 80 and s >= 95:
-                        same_lic.add(ai)
+                        same_lic.add(ai); second.setdefault(j, []).append(int(r.off))
                     continue
                 shared = bool(r.st & o.st.iat[j]) or _close_words(r.st, o.st.iat[j])
                 nested = len(r.k.split()) >= 2 and o.k.iat[j] and (set(r.k.split()) <= set(o.k.iat[j].split()) or set(o.k.iat[j].split()) <= set(r.k.split()))
@@ -419,6 +419,10 @@ for ai, j in merge.items():
 A = A.drop(index=list(set(merge) | same_lic)).reset_index(drop=True)
 print("license rows merged into a map listing on the second pass:", len(merge), "| second licenses:", len(same_lic - set(merge)), "| license rows added:", len(A))
 o = pd.concat([o, A], ignore_index=True)
+# a business with a bakery license and a liquor permit under one name: the permit stands for it, whichever of the two the match took
+_off = o.off.copy()
+o["off"] = official.standing(F, o.off, o.name, distinct, second)
+print("a bakery license never hides the same business's liquor permit:", int(((_off != o.off) & o.off.notna()).sum()), "places switched")
 
 # ---------------------------------------------------------------- hand-checked places the map listings don't have as a place to eat
 import duckdb

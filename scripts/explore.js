@@ -288,6 +288,9 @@
 
   // ---------------------------------------------------------------- place panel (PlaceDetailView.swift)
   const JUR_LIST = { 1: "Connecticut Department of Consumer Protection's list of liquor permits", 2: "City of Hartford's list of food-establishment licenses" };
+  // the department licenses bakeries too, and a bakery license isn't a liquor permit: name the one this place holds
+  const bakeryLicense = (p, d) => p.j === 1 && d.lk === "Bakery";
+  const listOf = (p, d) => (bakeryLicense(p, d) ? "Connecticut Department of Consumer Protection's list of bakery licenses" : JUR_LIST[p.j] || "official license list");
   const TIER = { 2: "Licensed", 1: "High-confidence listing", 0: "Listing only" };   // "High-confidence", not "confirmed" (Nick, 2026-10-13)
   const RATING = { A: "Excellent", B: "Good", C: "Fair", U: "Unsatisfactory" };
   const HOST_TEXT = {
@@ -311,12 +314,12 @@
     return `${Math.round(g.matched * 100)}%`;
   }
 
-  function howWeKnow(p) {
+  function howWeKnow(p, d) {
     const src = SOURCES[p.s] || "meta";
     if (src === "research") return `On our hand-checked list (${CHECKED}). The open map data didn't list it as a place to eat, so it's placed at its street address.`;
     if (p.t === 2) return (src === "official"
-      ? `From the ${JUR_LIST[p.j] || "official license list"}. The open map data didn't have it, so it's placed at its street address.`
-      : `Matched to an active entry on the ${JUR_LIST[p.j] || "official license list"}.`) + (p.hc ? ` It's also on our hand-checked list, ${CHECKED}.` : "");
+      ? `From the ${listOf(p, d)}. The open map data didn't have it, so it's placed at its street address.`
+      : `Matched to an active entry on the ${listOf(p, d)}.`) + (p.hc ? ` It's also on our hand-checked list, ${CHECKED}.` : "");
     if (p.hc) return `${p.t === 1 ? "A high-confidence listing" : "A listing"} in Overture's open map data, and on our hand-checked list, ${CHECKED}.`;
     const r = rate(p);
     return (p.t === 1 ? "A high-confidence listing in Overture's open map data." : "A single listing in Overture's open map data, so it may be closed or misfiled.")
@@ -394,8 +397,8 @@
     }
     if (p.host) html += section("Host venue", `<p>${esc(HOST_TEXT[p.host] || "Inside a casino, on tribal land.")}</p>`);
     html += section("How we know it's here", kv("Listed as", p.hc ? "Hand-checked" : TIER[p.t])
-      + (p.t === 2 ? kv("License list", p.j === 2 ? "City of Hartford food license" : "Connecticut liquor permit") + kv("Permit", d.lk) + kv("Hartford license", d.hcl) : "")
-      + (p.ch >= 2 ? kv("Locations in Connecticut", p.ch.toLocaleString("en-US")) : "") + `<p class="ex-fine">${esc(howWeKnow(p))}</p>`);
+      + (p.t === 2 ? kv("License list", p.j === 2 ? "City of Hartford food license" : bakeryLicense(p, d) ? "Connecticut bakery license" : "Connecticut liquor permit") + kv("Permit", bakeryLicense(p, d) ? null : d.lk) + kv("Hartford license", d.hcl) : "")
+      + (p.ch >= 2 ? kv("Locations in Connecticut", p.ch.toLocaleString("en-US")) : "") + `<p class="ex-fine">${esc(howWeKnow(p, d))}</p>`);
     // the app is Eats Ranked, which carries this guide; window.APP_LIVE is set by scripts/make-site.py once it's on the App Store
     html += `<p class="ex-app">Also in <a href="https://eatsranked.com/#app" rel="noopener">Eats Ranked for iPhone and iPad</a>, ${window.APP_LIVE ? "free on" : "coming soon to"} the App Store.</p>`;
     const panel = $("#ex-panel");

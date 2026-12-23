@@ -57,6 +57,10 @@ Read `../STATE_EATS_PLAYBOOK.md` (the shared playbook next to this folder) and `
 - Phones ship as `+1` and ten digits or not at all. Permit numbers (`lic`) don't ship.
 - Licenses: only an ACTIVE status is a current permit (DCP flags LAPSED rows active=1). One permit, one place (best name match); the
   same number and street in another town is another address; a casino's umbrella permit (LCN) makes no listing "licensed".
+- A place that holds both a state bakery license (BAK) and a liquor permit shows the liquor permit. The two records tie in
+  `official_match`, so `official.standing` swaps the bakery license for the permit of the same business: same town, number and street, and
+  the same trade name (or one chain's), never a neighbor's permit. A bakery license is never worded as a liquor permit.
+  `pipeline/test_licenses.py` must pass after every export; it also reads `data/app/places.json` and the app's copy.
 - Farmington Valley ratings attach one-to-one, best match first, and only when the names share a distinctive word (never by address
   alone: the Exxon's C is not the Dunkin' next door).
 - Hand-checked places show the researched address, and the researched name when the listing only adds a tail to it. A closure entry can
@@ -80,6 +84,7 @@ cd pipeline
 ../.venv/bin/python connecticut.py               # web leaderboard -> site/
 ../.venv/bin/python check_sources.py             # robots-check every research source host (exit 1 lists blocked URLs)
 CT_APP=1 ../.venv/bin/python connecticut.py      # app data -> data/app/places.json
+../.venv/bin/python test_licenses.py             # a bakery license never hides a place's liquor permit (exit 1 lists any that do)
 ../.venv/bin/python check_websites.py            # then rerun the CT_APP=1 export
 ```
 The venv is an APFS clone of wi-eats' (`cp -c -R`), so it costs no disk.

@@ -53,7 +53,7 @@ APP_LINK = f'<a href="{APP_URL}" rel="noopener">Eats Ranked for iPhone and iPad<
 APP_NOTE = f"Free website. Also in {APP_LINK}, {APP_WHEN}."      # the line under a page's opening paragraph
 TODAY = datetime.date.today().isoformat()   # sitemap lastmod and dateModified; datePublished comes from FIRST_PUBLISHED
 CHECKED = "October 2026"
-TERMS_UPDATED = "2026-11-19"   # change these when the policy or terms text changes, not on every build (10-12: contact address; privacy also names the storage keys)
+TERMS_UPDATED = "2026-12-23"   # change these when the policy or terms text changes, not on every build (10-12: contact address; privacy also names the storage keys; 12-23: terms names the bakery licenses among the sources)
 PRIVACY_UPDATED = "2026-11-19"  # 11-19: the app is Eats Ranked, with its own policy on the hub
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
@@ -1087,9 +1087,14 @@ for t in TOWN_PAGES:
     # ("Hartford Road Pizza" in Manchester, "New Milford Pizza Station"), so it can return more
     facts.append(f"In the directory, {e(t)} has {n_town:,} places to eat and drink" + (f", {and_list(vbits)}" if vbits else "")
                  + (f". {and_list(f'{e(k)} ({c:,})' for k, c in top)} lead the mix." if top else "."))
-    n_lic = sum(1 for p in here_all if p.r.get("t") == 2)
-    if n_lic:
-        facts.append(f"We matched {n_lic:,} of them to {'an active state liquor permit or a Hartford food license' if t == 'Hartford' else 'an active state liquor permit'}.")
+    held = [p.r for p in here_all if p.r.get("t") == 2]
+    # nothing but a bakery license, which isn't a liquor permit (some Hartford bakeries hold the city's food license too)
+    n_bak = sum(1 for r in held if r.get("j") == 1 and r.get("lk") == "Bakery" and not r.get("hcl"))
+    n_lic = len(held) - n_bak
+    lic = [f"{n_lic:,} of them to {'an active state liquor permit or a Hartford food license' if t == 'Hartford' else 'an active state liquor permit'}"] if n_lic else []
+    lic += [f"{n_bak:,} {'more' if n_lic else 'of them'} to a state bakery license"] if n_bak else []
+    if lic:
+        facts.append(f"We matched {', and '.join(lic)}.")
     n_chain = sum(1 for p in here_all if p.chain)
     if n_chain:
         facts.append(f"{n_chain:,} {'belongs' if n_chain == 1 else 'belong'} to chains with five or more Connecticut locations.")
@@ -1172,7 +1177,7 @@ for t in TOWN_PAGES:
         parts.append(f'<section id="health-ratings"><h2>Health ratings in {e(t)}</h2><p class="sub">{e(t)} is one of the {N_FV} towns of the Farmington Valley Health District, which rates restaurants A (Excellent), B (Good), C (Fair), or U (Unsatisfactory) at each routine inspection and requires each one to post its rating. We matched {len(rated)} of the {n_town:,} places in {e(t)} to a published rating. {shown_txt} In the <a href="{e(explore_url(g="all", town=t))}">web search</a>, every place we matched shows its rating on its own page. We don\'t grade restaurants, and the rest of Connecticut has no statewide inspection results.</p><p class="fine">Source: Farmington Valley Health District food service ratings, fetched {nice_date(D["fvhd_fetched"])}.</p></section>')
     if cuis:
         pills = "".join(f'<li><a href="{e(explore_url(g="all", town=t, kind=k))}">{e(k)} ({c:,})</a></li>' for k, c in cuis)
-        src = and_list(["open map data", "the state's liquor-permit list"] + (["Hartford's food licenses"] if t == "Hartford" else []))
+        src = and_list(["open map data", "the state's liquor permits and bakery licenses"] + (["Hartford's food licenses"] if t == "Hartford" else []))
         parts.append(f'<section id="cuisines"><h2>What {e(t)} eats</h2><p class="sub">The {len(cuis)} most common kinds among the {n_town:,} listings in {e(t)}, from {src}. Tap one to search {e(t)} for it.</p><ul class="towns">{pills}</ul></section>')
     parts.append(f'<section id="more"><h2>Other Connecticut town pages</h2>{town_links(t)}</section>\n  </main>')
     uniq = icons + [p for k in shown for _, p in shown[k] if p.id not in {x.id for x in icons}]
@@ -1349,7 +1354,7 @@ body = f"""{nav}
       <div id="ex-chooser" class="ex-chooser" role="dialog" aria-labelledby="ex-chooser-h" hidden></div>
       <p id="ex-maphint"></p>
     </div>
-    <p class="fine">"High-confidence only" keeps places on Connecticut's liquor-permit list or Hartford's food-license list, high-confidence map listings, and places we checked by hand. Gas-station and grocery counters and other non-restaurants are left out. An official health grade shows only where one is published: the {N_FV} towns of the Farmington Valley Health District. Town outlines: U.S. Census Bureau. Also see <a href="/{OLDEST_PAGE[0]}">Connecticut's oldest restaurants</a>.</p>
+    <p class="fine">"High-confidence only" keeps places with a Connecticut liquor permit or bakery license or a Hartford food license, high-confidence map listings, and places we checked by hand. Gas-station and grocery counters and other non-restaurants are left out. An official health grade shows only where one is published: the {N_FV} towns of the Farmington Valley Health District. Town outlines: U.S. Census Bureau. Also see <a href="/{OLDEST_PAGE[0]}">Connecticut's oldest restaurants</a>.</p>
   </div>
   <div id="ex-panel" class="ex-panel" role="complementary" aria-labelledby="ex-pname" hidden></div>
   </main>
@@ -1377,7 +1382,7 @@ STEAM_TOWNS = sorted({p.city for p in BURGERS if p.kinds & KIND["steamed cheeseb
 faq = [
     ("What is apizza, and how do you say it?", f"It's New Haven's pizza, said \"ah-BEETS\": a thin, chewy crust charred in a very hot brick oven and served on a sheet pan. A plain tomato pie comes with grated cheese and no mozzarella unless you ask for \"mootz\". Our apizza list has {len(APIZZA)} pizzerias, {N_NH_APIZZA} of them in New Haven itself."),
     ("Is a Connecticut lobster roll hot or cold?", f"Hot. The Connecticut roll is lobster meat warmed in melted butter on a toasted roll; the cold one dressed with mayonnaise is the Maine style. Plenty of the {len(LOBSTER)} stops on our lobster roll and clam shack list serve both, and {N_LOBSTER_SEASONAL} of them are seasonal."),
-    ("Who checked the apizza and lobster roll lists?", f"We did, by hand, in {CHECKED}. Every place on the apizza, lobster roll and clam shack, hot dog and burger, diner, dairy bar, and Little Poland lists needed a 2025 or 2026 source, such as its own site or menu, local news, or a tourism listing. The rest of the {N_REST:,} places in the directory come from Overture Maps' open place data, the Connecticut Department of Consumer Protection's liquor-permit list, and the City of Hartford's food licenses."),
+    ("Who checked the apizza and lobster roll lists?", f"We did, by hand, in {CHECKED}. Every place on the apizza, lobster roll and clam shack, hot dog and burger, diner, dairy bar, and Little Poland lists needed a 2025 or 2026 source, such as its own site or menu, local news, or a tourism listing. The rest of the {N_REST:,} places in the directory come from Overture Maps' open place data, the Connecticut Department of Consumer Protection's liquor permits and bakery licenses, and the City of Hartford's food licenses."),
     ("Does Connecticut publish restaurant inspection grades?", f"Not statewide. Connecticut posts no statewide restaurant inspection results or grades, and we don't invent any. The exception is the Farmington Valley Health District, which grades restaurants in its {N_FV} towns ({fv_list}) A, B, C, or U and requires each to post its grade. For the {len(FV):,} places we matched to its list, the web search shows that official grade with its date."),
     ("Are the Foxwoods and Mohegan Sun restaurants in it?", f"Yes. {len(CASINO)} restaurants inside the two casinos are listed, each marked as inside Foxwoods, on Mashantucket Pequot tribal land, or inside Mohegan Sun, on Mohegan tribal land."),
     ("Does Connecticut Eats cost anything, or rank places by ratings?", "No to both. It's free, with no ads, nothing to buy, and no account, and it keeps no ratings or reviews, so no list is sorted by them. A place's \"Hours, photos & more\" button opens Apple Maps' live card; the ratings, hours, and photos there are Apple's."),
@@ -1436,7 +1441,7 @@ body = f"""  <main id="main">
       <a class="card" href="/connecticut-diners-dairy-bars.html"><h3>Diners &amp; dairy bars</h3><p>{len(DINERS)} diners and {len(DAIRY)} dairy bars and farm creameries.</p></a>
       <a class="card" href="/{OLDEST_PAGE[0]}"><h3>Connecticut's oldest restaurants</h3><p>{len(OLDEST)} places that have stayed at one address, the earliest since {OLDEST[0].founded}.</p></a>
       <a class="card" href="/explore/#g=polish"><h3>Little Poland</h3><p>{len(POLISH)} Polish restaurants and bakeries, from New Britain out. In the web search.</p></a>
-      <a class="card" href="/explore/#g=all"><h3>The whole directory</h3><p>{N_REST:,} places in {N_TOWNS} towns, built from open map data, the state's liquor permits, and Hartford's food licenses.</p></a>
+      <a class="card" href="/explore/#g=all"><h3>The whole directory</h3><p>{N_REST:,} places in {N_TOWNS} towns, built from open map data, the state's liquor permits and bakery licenses, and Hartford's food licenses.</p></a>
     </div>
   </section>
 
@@ -1540,7 +1545,7 @@ body = f"""{nav}
     <h2 id="sources">Data sources and licenses</h2>
     <ul>
       <li>Overture Maps Foundation places data (overturemaps.org), release {e(D.get("overture", ""))}, filtered and reformatted for {BRAND}. Data from Meta, Microsoft, DAC, and BrightQuery under the Community Data License Agreement, Permissive 2.0 (<a href="/licenses/CDLA-Permissive-2.0.txt">CDLA Permissive 2.0 text</a>); data from Foursquare under the Apache License 2.0 (<a href="/licenses/Apache-2.0.txt">Apache 2.0 text</a>; <a href="/licenses/Foursquare-NOTICE.txt">NOTICE</a>, also below); data from AllThePlaces under CC0 1.0. The same licenses cover the web search's data files.</li>
-      <li>Connecticut Department of Consumer Protection, State Licenses and Credentials (<a href="https://data.ct.gov/Business/State-Licenses-and-Credentials/ngch-56tr" rel="noopener">data.ct.gov</a>), public domain: on-premise liquor permits, used for the business's trade name, address, and permit type only. The State of Connecticut makes no warranty as to the data and does not endorse this site.</li>
+      <li>Connecticut Department of Consumer Protection, State Licenses and Credentials (<a href="https://data.ct.gov/Business/State-Licenses-and-Credentials/ngch-56tr" rel="noopener">data.ct.gov</a>), public domain: on-premise liquor permits and bakery licenses, used for the business's trade name, address, and license type only. The State of Connecticut makes no warranty as to the data and does not endorse this site.</li>
       <li>City of Hartford open data (data.hartford.gov): current food establishment licenses, modified for use here. The City of Hartford makes no warranty as to the data and does not endorse this site.</li>
       <li>Farmington Valley Health District food service ratings by town (<a href="https://fvhd.org/environmental-health/food/food-ratings/" rel="noopener">fvhd.org</a>), shown as published with their dates; fetched {nice_date(D["fvhd_fetched"])}.</li>
       <li>U.S. Census Bureau cartographic boundary files (public domain): the outlines of Connecticut's {N_ALL_TOWNS} towns, used to place each restaurant in its town and to draw the web map.</li>

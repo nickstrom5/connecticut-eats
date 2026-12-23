@@ -38,6 +38,9 @@ placeholder isn't cut off (scrollWidth vs clientWidth with the placeholder as th
 Also (2026-10-13, Nick's copy decisions): no file in docs/ says "Confirmed listing" or "Confirmed only" (the label is "High-confidence
 listing", the filter "High-confidence only"), and none promises an invite or a TestFlight link ("we'll send you the TestFlight link", "you'll get an invite"): early access is an ask.
 
+Also (2026-12-23): a bakery license is never called a liquor permit: a town page counts apart the places that hold nothing else, names
+the licenses its other places hold, and the web app's panel names the one the place holds.
+
 Usage: .venv/bin/python scripts/qa-site.py      (serves docs/ itself on a free localhost port; exits 1 on any problem)
   QA_DOCS=<dir>   check another copy of docs/ (used to confirm that each check can fail)
   QA_PORT=<port>  serve on this port instead of a free one (the machine is shared: each session keeps to its own ports)
@@ -519,6 +522,13 @@ def check_copy_claims(data, problems):
                  for i in live}
     in_town = Counter(town(i) for i in live)
     search_n = lambda t: sum(1 for i in live if town(i) == t or (" " + norm(t)) in name_text[i])
+    BAK = "bakery license"
+    licensed = {}   # town -> the licenses each of its licensed places holds: one from the state's list, Hartford's, or both
+    for i in live:
+        if C["t"][i] == 2:
+            d = detail[i] or {}
+            licensed.setdefault(town(i), []).append(({BAK if d.get("lk") == "Bakery" else "liquor permit"} if C["j"][i] == 1 else set())
+                                                    | ({"Hartford food license"} if C["j"][i] == 2 or d.get("hcl") else set()))
     seasonal_no_dates = [C["n"][i] for i in live if C["hc"][i] == 1 and C["seas"][i] == 1 and not (detail[i] or {}).get("sea")]
     for f in all_html():
         name = os.path.relpath(f, DOCS)
@@ -530,6 +540,15 @@ def check_copy_claims(data, problems):
         for m in re.finditer(r"In the directory, (.+?) has ([\d,]+) places", text):
             if int(m.group(2).replace(",", "")) != in_town[m.group(1)]:
                 problems.append(f"{name}: says {m.group(1)} has {m.group(2)} places; the data has {in_town[m.group(1)]:,}")
+            # "We matched 289 of them to an active state liquor permit or a Hartford food license, and 1 more to a state bakery license"
+            at = re.search(r"We matched ([^.]*(?:permit|license)[^.]*)\.", text)
+            said = [(int(v.replace(",", "")), sorted(re.findall(rf"liquor permit|Hartford food license|{BAK}", k)))
+                    for v, k in re.findall(r"([\d,]+) (?:of them|more) to (.+?)(?=, and [\d,]+ more|$)", at.group(1) if at else "")]
+            only = [h == {BAK} for h in licensed.get(m.group(1), [])]
+            rest = [h - {BAK} for h in licensed.get(m.group(1), []) if h != {BAK}]
+            want = [(n_, k) for n_, k in ((len(rest), sorted(set().union(*rest))), (sum(only), [BAK])) if n_]
+            if said != want:
+                problems.append(f"{name}: says {said or 'no license'} for {m.group(1)}; the data has {want}")
         for m in re.finditer(r"The closest are (\S+) to (\S+) miles", text):
             if m.group(1) == m.group(2):
                 problems.append(f"{name}: says 'the closest are {m.group(1)} to {m.group(2)} miles'")
@@ -1003,6 +1022,16 @@ def check_explore(page, base, width, data, problems, errors):
                 problems.append(f"{where}: at {w} px the search placeholder {fit_['ph']!r} is cut off or small (scrollWidth {fit_['sw']} > "
                                 f"clientWidth {fit_['cw']}, or text {fit_['text']} px > room {fit_['room']} px, or {fit_['px']} px font)")
         page.set_viewport_size({"width": width, "height": 900})
+
+    # 22. (2026-12-23) the panel names the license the place holds: a bakery license is never called a liquor permit
+    for lk, says, never in (("Bakery", "Connecticut bakery license", "liquor permit"), ("Restaurant Liquor", "Connecticut liquor permit", "bakery license")):
+        i = next((i for i in range(len(C["id"])) if (detail[i] or {}).get("lk") == lk and C["v"][i] != 1), None)
+        if i is None:
+            continue
+        fresh(f"g=all&p={C['id'][i]}")
+        panel = page.text_content("#ex-panel") or ""
+        if says not in panel or never in panel:
+            problems.append(f"{where}: {C['n'][i]} holds {lk!r}, but its panel doesn't say {says!r} or names a {never}")
     problems.extend(f"{where}: console error: {x}" for x in errors)
     problems.extend(f"{where}: CSP violation: {x}" for x in page.evaluate("window.__csp || []"))
 

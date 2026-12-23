@@ -211,6 +211,20 @@ final class ConnecticutEatsTests: XCTestCase {
     }
 
     /// Call only dials a US number; Website only opens a web address.
+    /// A bakery license isn't a liquor permit: the listing names the license the place holds (2026-12-23).
+    func testNamesTheLicenseThePlaceHolds() async throws {
+        let json = Self.sampleJSON.replacingOccurrences(of: #""id":"d","n":"Ted's Restaurant","c":3,"cu":2,"t":1,"#,
+                                                        with: #""id":"d","n":"Ted's Restaurant","c":3,"cu":2,"t":2,"j":1,"lk":"Bakery","#)
+        let m = try await sampleModel(json: json)
+        let bakery = try XCTUnwrap(m.places.first { $0.id == "d" }), liquor = try XCTUnwrap(m.places.first { $0.id == "a" })
+        XCTAssertTrue(bakery.holdsBakeryLicense)
+        XCTAssertEqual(bakery.licenseListed, "Connecticut bakery license")
+        XCTAssertFalse(bakery.licenseListName.contains("liquor"), bakery.licenseListName)
+        XCTAssertFalse(liquor.holdsBakeryLicense)
+        XCTAssertEqual(liquor.licenseListed, "Connecticut liquor permit")
+        XCTAssertEqual(liquor.licenseListName, "Connecticut Department of Consumer Protection liquor permits")
+    }
+
     func testPhonesAndWebsites() async throws {
         let m = try await sampleModel()
         XCTAssertEqual(m.place(id: "a")!.phone, "+12038655762")

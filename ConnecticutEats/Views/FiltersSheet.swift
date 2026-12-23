@@ -29,7 +29,7 @@ struct FiltersSheet: View {
                     Toggle("Only licensed or confirmed places", isOn: $model.filters.confirmedOnly)
                     Toggle("Include non-restaurants", isOn: $model.filters.includeNonRestaurants)
                 } footer: {
-                    Text("Confirmed = on Connecticut's liquor-permit list or Hartford's food-license list, a high-confidence map listing, or hand-checked by us. Hiding chains keeps a hand-checked original, like Frank Pepe on Wooster Street. Non-restaurants are gas-station and grocery counters, airport stands, corporate and campus cafeterias, candy shops and delivery-only brands. Filters apply to the lists; Home and the Map always show every place.")
+                    Text("Confirmed = a place with a Connecticut liquor permit or bakery license or a Hartford food license, a high-confidence map listing, or hand-checked by us. Hiding chains keeps a hand-checked original, like Frank Pepe on Wooster Street. Non-restaurants are gas-station and grocery counters, airport stands, corporate and campus cafeterias, candy shops and delivery-only brands. Filters apply to the lists; Home and the Map always show every place.")
                 }
                 if model.filters.activeCount > 0 {
                     Section { Button("Clear all filters", role: .destructive) { model.filters = Filters() } }

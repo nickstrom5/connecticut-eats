@@ -216,8 +216,8 @@ struct PlaceDetailView: View {
             VStack(alignment: .leading, spacing: 8) {
                 kv("Listed as", place.handChecked && place.tier != .licensed ? "Hand-checked" : place.tier.label)
                 if place.tier == .licensed {
-                    kv("License list", place.jurisdiction == .hartford ? "City of Hartford food license" : "Connecticut liquor permit")
-                    if let k = place.licenseKind { kv("Permit", k) }
+                    kv("License list", place.licenseListed)
+                    if let k = place.licenseKind, !place.holdsBakeryLicense { kv("Permit", k) }
                     if let c = place.hartfordClass { kv("Hartford license", c) }
                 }
                 if place.chainCount >= 2 { kv("Locations in Connecticut", place.chainCount.formatted()) }
@@ -234,8 +234,8 @@ struct PlaceDetailView: View {
         switch place.tier {
         case .licensed:
             return place.source == "official"
-                ? "From the \(place.jurisdiction.listName). The open map data didn't have it, so it's placed at its street address."
-                : "Matched to an active entry in the \(place.jurisdiction.listName)."
+                ? "From the \(place.licenseListName). The open map data didn't have it, so it's placed at its street address."
+                : "Matched to an active entry in the \(place.licenseListName)."
         case .confirmed where checked, .listing where checked:
             return "On our hand-checked list: checked \(place.isSeasonal ? "in business" : "open") in \(model.researchChecked) against a \(model.sourceYears) source (its own site or menu, local news, or a tourism listing). It's in Overture's open map data too."
         case .confirmed, .listing:

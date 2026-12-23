@@ -39,7 +39,7 @@ struct HomeView: View {
                     }
                 }
                 surpriseButton
-                Text("Ratings, hours and photos come live from Apple Maps on each place. Lists are built from open map data, Connecticut's liquor-permit list, Hartford's food licenses and hand-checked research. See About for sources.")
+                Text("Ratings, hours and photos come live from Apple Maps on each place. Lists are built from open map data, Connecticut's liquor permits and bakery licenses, Hartford's food licenses and hand-checked research. See About for sources.")
                     .font(.footnote).foregroundStyle(Theme.muted)
             }
             .padding(16)

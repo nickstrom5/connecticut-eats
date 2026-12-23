@@ -132,7 +132,7 @@ struct Kinds: OptionSet, Hashable {
 enum Tier: Int, Comparable {
     case listing = 0        // one map listing
     case confirmed = 1      // a high-confidence Meta listing, or a hand-checked place
-    case licensed = 2       // on the state liquor-permit list or Hartford's food-license list
+    case licensed = 2       // holds a state liquor permit or bakery license, or a Hartford food license
 
     static func < (a: Tier, b: Tier) -> Bool { a.rawValue < b.rawValue }
 
@@ -209,6 +209,15 @@ struct Place: Identifiable, Hashable {
 
     static func == (a: Place, b: Place) -> Bool { a.id == b.id }
     func hash(into h: inout Hasher) { h.combine(id) }
+
+    /// The department licenses bakeries too, and a bakery license isn't a liquor permit: name the one this place holds.
+    var holdsBakeryLicense: Bool { jurisdiction == .dcp && licenseKind == "Bakery" }
+    var licenseListed: String {
+        jurisdiction == .hartford ? "City of Hartford food license" : holdsBakeryLicense ? "Connecticut bakery license" : "Connecticut liquor permit"
+    }
+    var licenseListName: String {
+        holdsBakeryLicense ? "Connecticut Department of Consumer Protection bakery licenses" : jurisdiction.listName
+    }
 
     var isHonored: Bool { handChecked }
     var isChain: Bool { chainCount >= 5 }

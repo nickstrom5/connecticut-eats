@@ -22,6 +22,10 @@ KIND = {"LIR": "restaurant", "LRW": "restaurant", "LRC": "restaurant", "LRB": "r
         "LFW": "brewery", "LBP": "brewery", "LMP": "brewery", "LCN": "venue", "LCM": "venue", "LAT": "venue", "LAB": "venue",
         "LBA": "venue", "LBB": "venue", "LCT": "caterer", "BAK": "bakery"}
 ON_PREMISE = {"restaurant", "bar", "hotel"}   # the permits a restaurant or bar holds
+# When one business holds several state licenses, the first of these stands for it: a permit to serve on the premises, then a maker's, an
+# arena's, a caterer's, a club's. The bakery license isn't here: it says only that a place bakes, so it never hides a permit. Nor is a
+# casino's umbrella permit (LCN): it licenses the house, not each restaurant in it.
+STANDS = "LIR LRW LRB LCA LCR LCW LIT LIH LRC LMB LMW FWBC LFW LBP LMP LCM LAT LAB LBA LBB LCT LIC LPC LGC".split()
 
 
 def road(a):
@@ -271,6 +275,68 @@ def load(cache=True):
                     df.loc[df.biz == old, "biz"] = new
     df.to_pickle(path)
     return df
+
+
+_ONE_SPELLING = {"PIZZERIA": "PIZZA", "APIZZA": "PIZZA", "GRILLE": "GRILL"}
+_NO_NAME = {"THE", "A", "AN", "AND", "OF", "AT", "IN", "INC", "LLC", "CO", "CORP", "CORPORATION", "LTD", "DBA", "RESTAURANT", "RESTAURANTS"}
+
+
+def _trade_words(n):
+    """A trade name's words without company endings and articles. CAFE stays (norm_name drops it): Lyfe Cafe isn't its neighbor Pizza Lyfe."""
+    return [_ONE_SPELLING.get(w, w) for w in re.findall(r"[A-Z0-9]+", re.sub(r"['’`.]", "", n)) if w not in _NO_NAME]
+
+
+def same_trade_name(a, b, telling):
+    """Are two trade names at one address one business? Yes when they're one chain's ("FRANK PEPE'S OF WESTPORT" / "FRANK PEPE PIZZERIA
+    NAPOLETANA"), spelled alike ("BARNDOOR" / "BARN DOOR"), or one inside the other with the same telling words in both ("VILLAGE PIZZA" /
+    "VILLAGE PIZZA & GRILLE"). A town, street or mall name in common isn't enough, nor is part of a longer name ("GIOVANNIS COUNTRY MARKET" /
+    "LAROCCA'S COUNTRY MARKET"): those are two tenants.
+    telling(name) -> its words that tell one business from its neighbors (connecticut.py's distinct)."""
+    from rapidfuzz import fuzz
+    from brands import brand_of
+    chain = [brand_of(norm_name(n)) if isinstance(n, str) else None for n in (a, b)]
+    if chain[0] and chain[0] == chain[1]:
+        return True
+    a, b = (re.sub(r"\bD\s*/\s*B\s*/\s*A\b", " DBA ", n.upper()) if isinstance(n, str) else "" for n in (a, b))
+    parts = lambda n: re.split(r"/|\bDBA\b", n)
+    for x, y in [(a, b)] + [(p, q) for p in parts(a) for q in parts(b)]:   # the whole names, then each side of "PIZZA DOUGH LLC/ANGELINA'S"
+        wx, wy = _trade_words(x), _trade_words(y)
+        if not wx or not wy:
+            continue
+        tx, ty = telling(" ".join(wx)), telling(" ".join(wy))
+        if not (tx or ty) and (min(len(wx), len(wy)) < 2 or (x, y) != (a, b)):   # "GRILL" on both sides names nobody
+            continue
+        one = lambda ws: {w[:-1] if len(w) > 3 and w.endswith("S") else w for w in ws}
+        if fuzz.ratio("".join(wx), "".join(wy)) >= 90 or (tx == ty and (one(wx) <= one(wy) or one(wy) <= one(wx))):
+            return True
+    return False
+
+
+def standing(F, off, names, telling, next_door=None):
+    """The license that stands for each listing. off: its row in F (NaN for none), names: its name, next_door: {position in off: rows of
+    F} for a second license found under another street number. Returns off with a bakery license replaced by the liquor permit the same
+    business holds: a listing gets one license, and when a bakery license and a permit carry the same name at the same address the name
+    match takes either (New Park Brewing, a brewery with a restaurant permit, was "Bakery" in the November 2026 build).
+    Same business = the same address and the same trade name as the bakery license or the listing; next door, as the listing."""
+    at = {}
+    for i, (jur, ok, town, num, st) in enumerate(zip(F.jur, F.active, F.town, F.num, F.street)):
+        if jur == "dcp" and ok and isinstance(num, str) and isinstance(st, str):
+            at.setdefault((town, num, st), []).append(i)
+    lic, kind, name = list(F.lic), list(F.kind), list(F.name)
+    rank = {t: k for k, t in enumerate(STANDS)}
+    out = []
+    for pos, (j, listing) in enumerate(zip(off, names)):
+        if j == j and F.jur.iat[int(j)] == "dcp":
+            j = int(j)
+            here = at.get((F.town.iat[j], F.num.iat[j], F.street.iat[j]), [])
+            mine = [j] + [i for i in here if i != j and any(same_trade_name(name[i], n, telling) for n in (name[j], listing))]
+            mine += [i for i in (next_door or {}).get(pos, []) if i not in mine and F.active.iat[i] and same_trade_name(name[i], listing, telling)]
+            permits = [i for i in mine if lic[i].split(".")[0] in rank]
+            if permits and any(kind[i] == "bakery" for i in mine):   # several permits: the kind that says most, then the newest
+                newest = lambda i: -int(re.sub(r"\D", "", F.since.iat[i] or "") or 0)
+                j = min(permits, key=lambda i: (rank[lic[i].split(".")[0]], newest(i), lic[i]))
+        out.append(j)
+    return out
 
 
 if __name__ == "__main__":
